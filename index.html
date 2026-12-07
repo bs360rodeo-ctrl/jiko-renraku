@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="事故連絡">
+<meta name="theme-color" content="#161616">
+<title>事故連絡</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#161616;color:#fff;font:16px/1.6 -apple-system,"Hiragino Sans","Noto Sans JP",sans-serif;
+padding:calc(env(safe-area-inset-top) + 16px) 16px calc(env(safe-area-inset-bottom) + 20px);-webkit-tap-highlight-color:transparent}
+.w{max-width:480px;margin:0 auto}
+h2{font-size:22px;margin:4px 0 10px;font-weight:900}
+.warn{background:#3a1512;border-left:4px solid #d7261e;padding:10px 12px;border-radius:10px;font-size:15px;margin-bottom:12px}
+.warn a{color:#fff;font-weight:900}
+.btn{display:flex;align-items:center;gap:12px;width:100%;min-height:64px;margin:10px 0;padding:14px 16px;border:0;border-radius:16px;color:#fff;font:inherit;font-size:19px;font-weight:700;text-align:left}
+.btn:active{transform:scale(.98)}
+.btn i{font-style:normal;display:grid;place-items:center;width:36px;height:36px;border-radius:50%;background:rgba(255,255,255,.2);flex:none}
+.btn small{display:block;font-size:13px;font-weight:400;opacity:.9}
+.call{background:#d7261e;min-height:92px;font-size:23px}
+.loc{background:#1f6fd1}.pho{background:#2e8b47}.snd{background:#e07a00}
+.done i{background:#fff;color:#111}
+.st{font-size:14px;color:#bbb;margin:4px 0}
+.thumbs{display:flex;gap:6px;flex-wrap:wrap}.thumbs img{width:60px;height:60px;object-fit:cover;border-radius:8px}
+.lnk{background:none;border:0;color:#9ab;text-decoration:underline;font:inherit;font-size:14px;padding:12px 0}
+label{display:block;font-size:14px;color:#bbb;margin-top:12px}
+input{width:100%;font-size:16px;padding:12px;border-radius:10px;border:1px solid #444;background:#222;color:#fff}
+.err{color:#ff8a80;font-size:14px;min-height:20px}
+.mail{background:#222;border-radius:12px;padding:12px;font-size:14px;white-space:pre-wrap}
+.sm{display:block;width:100%;min-height:50px;margin:8px 0;border:0;border-radius:12px;font:inherit;font-weight:700;padding:12px;text-align:center;text-decoration:none}
+.sm.w2{background:#fff;color:#111}.sm.g{background:#333;color:#fff}
+[hidden]{display:none!important}
+</style></head><body><div class="w">
+
+<section id="setup" hidden>
+<h2>初回設定</h2>
+<p class="st">一度だけ入力します。このスマホの中にだけ保存されます。</p>
+<label for="nm">氏名</label><input id="nm" autocomplete="name">
+<label for="tel">作業長の携帯番号</label><input id="tel" type="tel" inputmode="tel" placeholder="090-1234-5678">
+<label for="mail">会社のメールアドレス</label><input id="mail" type="email" inputmode="email" autocapitalize="off">
+<p class="err" id="err"></p>
+<button class="btn snd" id="saveB"><i>✓</i>保存して始める</button>
+</section>
+
+<section id="main" hidden>
+<h2>通勤事故 連絡</h2>
+<div class="warn">まず安全確保。けが人がいれば <a href="tel:119">119番</a>、事故は <a href="tel:110">110番</a> へ。</div>
+<button class="btn call" id="callB"><i>☎</i><span>作業長に電話<small id="telS"></small></span></button>
+<button class="btn loc" id="locB"><i>1</i><span>現在地を取得<small id="locS">GPSで場所を記録</small></span></button>
+<button class="btn pho" id="phoB"><i>2</i><span>写真を撮る<small id="phoS">車・現場・相手の車番</small></span></button>
+<input id="cam" type="file" accept="image/*" capture="environment" multiple hidden>
+<div class="thumbs" id="th"></div>
+<button class="btn snd" id="sndB"><i>3</i><span>会社へ報告<small>位置と写真を送る</small></span></button>
+<p class="st" id="st"></p>
+<button class="lnk" id="resetB">写真と位置をクリア</button>
+<button class="lnk" id="editB">設定を変更</button>
+</section>
+
+<section id="fb" hidden>
+<h2>メールで報告</h2>
+<p class="st" id="mailTo"></p>
+<div class="mail" id="mailBody"></div>
+<p class="st">写真は送信画面で手動で添付してください。</p>
+<a class="sm w2" id="mailA">メールアプリを開く</a>
+<button class="sm g" id="copyB">本文をコピー</button>
+<button class="sm g" id="backB">戻る</button>
+</section>
+
+</div>
+<script>
+{
+const $=id=>document.getElementById(id);
+const store={get(){try{return JSON.parse(localStorage.getItem('jiko-cfg')||'null')}catch(e){return null}},set(v){try{localStorage.setItem('jiko-cfg',JSON.stringify(v))}catch(e){}}};
+let cfg=store.get(),pos='',files=[],body='',sub='';
+
+function view(id){['setup','main','fb'].forEach(s=>$(s).hidden=s!==id)}
+function show(){view(cfg?'main':'setup');if(cfg)$('telS').textContent=cfg.tel;stat()}
+function stat(){
+  $('st').textContent=(pos?'✔ 位置取得済み':'位置 未取得')+'　/　写真 '+files.length+'枚';
+  $('locB').classList.toggle('done',!!pos);$('phoB').classList.toggle('done',files.length>0);
+}
+function thumbs(){const el=$('th');el.innerHTML='';files.forEach(f=>{const i=document.createElement('img');i.src=URL.createObjectURL(f);i.alt='写真';el.appendChild(i)})}
+
+$('saveB').onclick=()=>{
+  const v={nm:$('nm').value.trim(),tel:$('tel').value.trim(),mail:$('mail').value.trim()};
+  if(!v.tel||!v.mail){$('err').textContent='携帯番号とメールアドレスは必須です';return}
+  $('err').textContent='';cfg=v;store.set(v);show();
+};
+$('editB').onclick=()=>{$('nm').value=cfg.nm;$('tel').value=cfg.tel;$('mail').value=cfg.mail;view('setup')};
+$('resetB').onclick=()=>{pos='';files=[];thumbs();$('locS').textContent='GPSで場所を記録';$('phoS').textContent='車・現場・相手の車番';stat()};
+
+$('callB').onclick=()=>{location.href='tel:'+cfg.tel.replace(/[^0-9+]/g,'')};
+
+$('locB').onclick=()=>{
+  if(!navigator.geolocation){$('locS').textContent='この端末では位置情報が使えません';return}
+  $('locS').textContent='取得中…（屋外だと早いです）';
+  navigator.geolocation.getCurrentPosition(p=>{
+    pos='https://maps.google.com/?q='+p.coords.latitude.toFixed(6)+','+p.coords.longitude.toFixed(6);
+    $('locS').textContent='取得しました（誤差 約'+Math.round(p.coords.accuracy)+'m）';stat();
+  },e=>{$('locS').textContent=e.code===1?'位置情報が許可されていません。設定で許可してください':'取得できませんでした。もう一度押してください';stat()},
+  {enableHighAccuracy:true,timeout:20000,maximumAge:0});
+};
+
+$('phoB').onclick=()=>$('cam').click();
+$('cam').onchange=e=>{files=files.concat([...e.target.files]);e.target.value='';thumbs();$('phoS').textContent=files.length+'枚 撮影済み';stat()};
+
+$('sndB').onclick=async()=>{
+  sub='【通勤事故報告】'+cfg.nm;
+  body='通勤中に事故が発生しました。\n氏名: '+cfg.nm+'\n日時: '+new Date().toLocaleString('ja-JP')+'\n現在地: '+(pos||'未取得')+'\n写真: '+files.length+'枚';
+  if(files.length&&navigator.canShare){
+    try{if(navigator.canShare({files})){await navigator.share({title:sub,text:'宛先: '+cfg.mail+'\n'+body,files});return}}
+    catch(e){if(e.name==='AbortError')return}
+  }
+  const href='mailto:'+cfg.mail+'?subject='+encodeURIComponent(sub)+'&body='+encodeURIComponent(body);
+  if(!files.length){location.href=href;return}
+  $('mailTo').textContent='宛先: '+cfg.mail;$('mailBody').textContent=body;$('mailA').href=href;view('fb');
+};
+$('copyB').onclick=async()=>{try{await navigator.clipboard.writeText(body);$('copyB').textContent='コピーしました'}catch(e){$('copyB').textContent='コピーできません'}};
+$('backB').onclick=()=>view('main');
+
+show();
+}
+</script>
+</body></html>

@@ -49,6 +49,8 @@ input{width:100%;font-size:16px;padding:12px;border-radius:10px;border:1px solid
 <div class="warn">まず安全確保。けが人がいれば <a href="tel:119">119番</a>、事故は <a href="tel:110">110番</a> へ。</div>
 <button class="btn call" id="callB"><i>☎</i><span>作業長に電話<small id="telS"></small></span></button>
 <button class="btn loc" id="locB"><i>1</i><span>現在地を取得<small id="locS">GPSで場所を記録</small></span></button>
+<p class="st" id="locHelp" hidden style="background:#222;padding:10px;border-radius:10px"></p>
+<a class="lnk" id="mapA" target="_blank" rel="noopener" hidden style="display:inline-block">取得した位置を地図で確認</a>
 <button class="btn pho" id="phoB"><i>2</i><span>写真を撮る<small id="phoS">車・現場・相手の車番</small></span></button>
 <input id="cam" type="file" accept="image/*" capture="environment" multiple hidden>
 <div class="thumbs" id="th"></div>
@@ -89,18 +91,45 @@ $('saveB').onclick=()=>{
   $('err').textContent='';cfg=v;store.set(v);show();
 };
 $('editB').onclick=()=>{$('nm').value=cfg.nm;$('tel').value=cfg.tel;$('mail').value=cfg.mail;view('setup')};
-$('resetB').onclick=()=>{pos='';files=[];thumbs();$('locS').textContent='GPSで場所を記録';$('phoS').textContent='車・現場・相手の車番';stat()};
+$('resetB').onclick=()=>{stopWatch();best=null;$('mapA').hidden=true;$('locHelp').hidden=true;pos='';files=[];thumbs();$('locS').textContent='GPSで場所を記録';$('phoS').textContent='車・現場・相手の車番';stat()};
 
 $('callB').onclick=()=>{location.href='tel:'+cfg.tel.replace(/[^0-9+]/g,'')};
 
+// 位置取得: まず大まかな位置をすぐ記録し、精度が上がるまで最大30秒更新し続ける
+let watchId=null,best=null,stopT=null;
+function stopWatch(){if(watchId!==null){navigator.geolocation.clearWatch(watchId);watchId=null}clearTimeout(stopT)}
+function gotPos(p){
+  if(best&&p.coords.accuracy>=best.coords.accuracy)return;
+  best=p;
+  pos='https://maps.google.com/?q='+p.coords.latitude.toFixed(6)+','+p.coords.longitude.toFixed(6);
+  const m=Math.round(p.coords.accuracy);
+  $('locS').textContent=(watchId!==null&&m>30?'精度を上げています… ':'取得しました ')+'（誤差 約'+m+'m）';
+  $('mapA').href=pos;$('mapA').hidden=false;stat();
+  if(m<=30){stopWatch();$('locS').textContent='取得しました（誤差 約'+m+'m）'}
+}
+function locErr(e){
+  if(e.code===1){
+    stopWatch();
+    const ios=/iPhone|iPad/.test(navigator.userAgent);
+    $('locS').textContent='位置情報が許可されていません';
+    $('locHelp').innerHTML=ios
+      ?'iPhone: 設定 → プライバシーとセキュリティ → 位置情報サービス をオン。<br>さらに 設定 → アプリ → Safari → 位置情報 を「確認」か「許可」に。<br>ホーム画面から開いている場合は、一度Safariで開いて許可してから試してください。'
+      :'Android: 設定 → 位置情報 をオン。<br>Chromeのアドレスバー左の鍵マーク → 権限 → 位置情報 を「許可」に。';
+    $('locHelp').hidden=false;return;
+  }
+  if(best)return; // すでに大まかな位置はある
+  // 高精度で取れないとき（屋内・GPS未起動）は、Wi‑Fi/基地局による位置で取り直す
+  navigator.geolocation.getCurrentPosition(gotPos,()=>{
+    if(!best)$('locS').textContent='取得できませんでした。屋外に出るか、もう一度押してください';
+  },{enableHighAccuracy:false,timeout:15000,maximumAge:120000});
+}
 $('locB').onclick=()=>{
   if(!navigator.geolocation){$('locS').textContent='この端末では位置情報が使えません';return}
+  if(!isSecureContext){$('locS').textContent='https:// のアドレスで開いてください';return}
+  stopWatch();best=null;$('locHelp').hidden=true;
   $('locS').textContent='取得中…（屋外だと早いです）';
-  navigator.geolocation.getCurrentPosition(p=>{
-    pos='https://maps.google.com/?q='+p.coords.latitude.toFixed(6)+','+p.coords.longitude.toFixed(6);
-    $('locS').textContent='取得しました（誤差 約'+Math.round(p.coords.accuracy)+'m）';stat();
-  },e=>{$('locS').textContent=e.code===1?'位置情報が許可されていません。設定で許可してください':'取得できませんでした。もう一度押してください';stat()},
-  {enableHighAccuracy:true,timeout:20000,maximumAge:0});
+  watchId=navigator.geolocation.watchPosition(gotPos,locErr,{enableHighAccuracy:true,timeout:15000,maximumAge:0});
+  stopT=setTimeout(()=>{stopWatch();if(best)$('locS').textContent='取得しました（誤差 約'+Math.round(best.coords.accuracy)+'m）';else locErr({code:3})},30000);
 };
 
 $('phoB').onclick=()=>$('cam').click();

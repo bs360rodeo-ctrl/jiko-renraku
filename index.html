@@ -38,7 +38,7 @@ input{width:100%;font-size:16px;padding:12px;border-radius:10px;border:1px solid
 <h2>初回設定</h2>
 <p class="st">一度だけ入力します。このスマホの中にだけ保存されます。</p>
 <label for="nm">氏名</label><input id="nm" autocomplete="name">
-<label for="tel">作業長の携帯番号</label><input id="tel" type="tel" inputmode="tel" placeholder="090-1234-5678">
+<label for="tel"><span class="who">作業長</span>の携帯番号</label><input id="tel" type="tel" inputmode="tel" placeholder="090-1234-5678">
 <label for="mail">会社のメールアドレス</label><input id="mail" type="email" inputmode="email" autocapitalize="off">
 <p class="err" id="err"></p>
 <button class="btn snd" id="saveB"><i>✓</i>保存して始める</button>
@@ -47,7 +47,7 @@ input{width:100%;font-size:16px;padding:12px;border-radius:10px;border:1px solid
 <section id="main" hidden>
 <h2>通勤事故 連絡</h2>
 <div class="warn">まず安全確保。けが人がいれば <a href="tel:119">119番</a>、事故は <a href="tel:110">110番</a> へ。</div>
-<button class="btn call" id="callB"><i>☎</i><span>作業長に電話<small id="telS"></small></span></button>
+<button class="btn call" id="callB"><i>☎</i><span><span class="who">作業長</span>に電話<small id="telS"></small></span></button>
 <button class="btn loc" id="locB"><i>1</i><span>現在地を取得<small id="locS">GPSで場所を記録</small></span></button>
 <a class="lnk" id="mapA" target="_blank" rel="noopener" hidden style="display:inline-block">取得した位置を地図で確認</a>
 <button class="btn pho" id="phoB"><i>2</i><span>写真を撮る<small id="phoS">車・現場・相手の車番</small></span></button>
@@ -106,9 +106,9 @@ function stat(){
 function thumbs(){const el=$('th');el.innerHTML='';files.forEach(f=>{const i=document.createElement('img');i.src=URL.createObjectURL(f);i.alt='写真';el.appendChild(i)})}
 
 $('saveB').onclick=()=>{
-  const v={nm:$('nm').value.trim(),tel:$('tel').value.trim(),mail:$('mail').value.trim()};
+  const v={nm:$('nm').value.trim(),tel:$('tel').value.trim(),mail:$('mail').value.trim(),who:(cfg&&cfg.who)||dWho||''};
   if(!v.tel||!v.mail){$('err').textContent='携帯番号とメールアドレスは必須です';return}
-  $('err').textContent='';cfg=v;store.set(v);show();checkPerm(false);
+  $('err').textContent='';cfg=v;store.set(v);show();applyWho();checkPerm(false);
 };
 $('permB').onclick=()=>checkPerm(true);
 $('editB').onclick=()=>{$('nm').value=cfg.nm;$('tel').value=cfg.tel;$('mail').value=cfg.mail;view('setup')};
@@ -226,7 +226,13 @@ $('sndB').onclick=async()=>{
 $('copyB').onclick=async()=>{try{await navigator.clipboard.writeText(body);$('copyB').textContent='コピーしました'}catch(e){$('copyB').textContent='コピーできません'}};
 $('backB').onclick=()=>view('main');
 
-show();if(cfg)checkPerm(false);
+// 配布用リンク: #tel=番号&who=呼び名 で初期値を入れる（番号はコードに書かない）
+// ホーム画面に追加しても同じリンクで始まるよう、ハッシュは消さない
+const hp=new URLSearchParams(location.hash.slice(1));
+const dTel=(hp.get('tel')||'').replace(/[^0-9+\-]/g,''),dWho=(hp.get('who')||'').slice(0,20);
+function applyWho(){const w=(cfg&&cfg.who)||dWho||'作業長';document.querySelectorAll('.who').forEach(e=>e.textContent=w)}
+if(!cfg&&dTel){$('tel').value=dTel;$('tel').closest('section').querySelector('.st').textContent='作業長の番号は入力済みです。氏名と会社のメールアドレスを入れてください。'}
+show();applyWho();if(cfg)checkPerm(false);
 }
 </script>
 </body></html>

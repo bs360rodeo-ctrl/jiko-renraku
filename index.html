@@ -49,7 +49,6 @@ input{width:100%;font-size:16px;padding:12px;border-radius:10px;border:1px solid
 <div class="warn">まず安全確保。けが人がいれば <a href="tel:119">119番</a>、事故は <a href="tel:110">110番</a> へ。</div>
 <button class="btn call" id="callB"><i>☎</i><span>作業長に電話<small id="telS"></small></span></button>
 <button class="btn loc" id="locB"><i>1</i><span>現在地を取得<small id="locS">GPSで場所を記録</small></span></button>
-<p class="st" id="locHelp" hidden style="background:#222;padding:10px;border-radius:10px"></p>
 <a class="lnk" id="mapA" target="_blank" rel="noopener" hidden style="display:inline-block">取得した位置を地図で確認</a>
 <button class="btn pho" id="phoB"><i>2</i><span>写真を撮る<small id="phoS">車・現場・相手の車番</small></span></button>
 <input id="cam" type="file" accept="image/*" capture="environment" multiple hidden>
@@ -57,6 +56,7 @@ input{width:100%;font-size:16px;padding:12px;border-radius:10px;border:1px solid
 <button class="btn snd" id="sndB"><i>3</i><span>会社へ報告<small>位置と写真を送る</small></span></button>
 <p class="st" id="st"></p>
 <button class="lnk" id="resetB">写真と位置をクリア</button>
+<button class="lnk" id="permB">位置情報の許可を確認</button>
 <button class="lnk" id="editB">設定を変更</button>
 </section>
 
@@ -71,6 +71,26 @@ input{width:100%;font-size:16px;padding:12px;border-radius:10px;border:1px solid
 </section>
 
 </div>
+
+<div class="pm" id="pm" hidden role="dialog" aria-modal="true" aria-labelledby="pmT">
+<div class="pmBox">
+<div class="pmIc" id="pmIc">📍</div>
+<h3 id="pmT"></h3>
+<div id="pmBody"></div>
+<button class="sm w2" id="pmOk"></button>
+<button class="sm g" id="pmLater">あとで</button>
+</div>
+</div>
+<style>
+.pm{position:fixed;inset:0;background:rgba(0,0,0,.7);display:flex;align-items:flex-end;justify-content:center;padding:16px 16px calc(env(safe-area-inset-bottom) + 16px);z-index:10}
+.pmBox{background:#262626;border-radius:20px;padding:22px 18px 14px;width:100%;max-width:440px;max-height:85vh;overflow:auto;animation:up .25s ease-out}
+@keyframes up{from{transform:translateY(40px);opacity:0}}
+.pmIc{width:56px;height:56px;border-radius:50%;background:#1f6fd1;display:grid;place-items:center;font-size:26px;margin:0 auto 8px}
+.pmBox h3{text-align:center;font-size:19px;margin:4px 0 10px}
+.pmBox p{margin:6px 0;font-size:15px;color:#ddd}
+.pmBox ol{margin:8px 0 12px;padding-left:1.4em;font-size:15px}
+.pmBox li{margin:8px 0}.pmBox b{color:#ffcc00}
+</style>
 <script>
 {
 const $=id=>document.getElementById(id);
@@ -88,10 +108,11 @@ function thumbs(){const el=$('th');el.innerHTML='';files.forEach(f=>{const i=doc
 $('saveB').onclick=()=>{
   const v={nm:$('nm').value.trim(),tel:$('tel').value.trim(),mail:$('mail').value.trim()};
   if(!v.tel||!v.mail){$('err').textContent='携帯番号とメールアドレスは必須です';return}
-  $('err').textContent='';cfg=v;store.set(v);show();
+  $('err').textContent='';cfg=v;store.set(v);show();checkPerm(false);
 };
+$('permB').onclick=()=>checkPerm(true);
 $('editB').onclick=()=>{$('nm').value=cfg.nm;$('tel').value=cfg.tel;$('mail').value=cfg.mail;view('setup')};
-$('resetB').onclick=()=>{stopWatch();best=null;$('mapA').hidden=true;$('locHelp').hidden=true;pos='';files=[];thumbs();$('locS').textContent='GPSで場所を記録';$('phoS').textContent='車・現場・相手の車番';stat()};
+$('resetB').onclick=()=>{stopWatch();best=null;$('mapA').hidden=true;pos='';files=[];thumbs();$('locS').textContent='GPSで場所を記録';$('phoS').textContent='車・現場・相手の車番';stat()};
 
 $('callB').onclick=()=>{location.href='tel:'+cfg.tel.replace(/[^0-9+]/g,'')};
 
@@ -107,15 +128,71 @@ function gotPos(p){
   $('mapA').href=pos;$('mapA').hidden=false;stat();
   if(m<=30){stopWatch();$('locS').textContent='取得しました（誤差 約'+m+'m）'}
 }
+// ── 位置情報の許可を案内するポップアップ ──
+const ios=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+const standalone=matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+let pmAction=null;
+function popup(ic,title,html,okLabel,onOk,laterLabel){
+  $('pmIc').textContent=ic;$('pmT').textContent=title;$('pmBody').innerHTML=html;
+  $('pmOk').textContent=okLabel;pmAction=onOk;$('pmLater').textContent=laterLabel||'あとで';$('pm').hidden=false;
+}
+function closePm(){$('pm').hidden=true}
+$('pmOk').onclick=()=>{const f=pmAction;closePm();if(f)f()};
+$('pmLater').onclick=closePm;
+$('pm').onclick=e=>{if(e.target===$('pm'))closePm()};
+
+function askPerm(){
+  popup('📍','位置情報を許可してください',
+    '<p>事故のときにすぐ現在地を送れるよう、先に許可しておきます。</p><p>次に出る確認で <b>「許可」</b> を押してください。</p>',
+    '許可する',()=>{
+      $('locS').textContent='許可を確認中…';
+      navigator.geolocation.getCurrentPosition(
+        ()=>{$('locS').textContent='GPSで場所を記録';
+          popup('✅','許可されました','<p>これで事故のときに「現在地を取得」を押すだけで位置が取れます。</p>','OK',null,'閉じる')},
+        e=>{$('locS').textContent='GPSで場所を記録';if(e.code===1)deniedGuide()},
+        {enableHighAccuracy:false,timeout:15000,maximumAge:600000});
+    });
+}
+function deniedGuide(){
+  let steps;
+  if(ios){
+    steps='<ol>'
+      +'<li><b>設定</b> アプリを開く</li>'
+      +'<li><b>プライバシーとセキュリティ</b> → <b>位置情報サービス</b> をオン</li>'
+      +'<li>同じ画面の下の方の <b>SafariのWebサイト</b> → <b>使用中のみ</b>、<b>正確な位置情報</b> をオン</li>'
+      +'<li>設定に戻り <b>アプリ</b> → <b>Safari</b> → <b>位置情報</b> → <b>許可</b></li>'
+      +'</ol>'
+      +(standalone?'<p>ホーム画面から開いている場合、それでも出ないときは一度アプリを閉じて開き直してください。</p>'
+                  :'<p>Safariで開いている場合は、アドレスバー左の <b>ぁあ</b> → <b>Webサイトの設定</b> → <b>位置情報</b> → <b>許可</b> でもOKです。</p>');
+  }else{
+    steps='<ol>'
+      +'<li>アドレスバー左の <b>鍵マーク</b>（または ⓘ）をタップ</li>'
+      +'<li><b>権限</b> → <b>位置情報</b> → <b>許可</b></li>'
+      +'<li>スマホの <b>設定</b> → <b>位置情報</b> がオンになっているか確認</li>'
+      +'</ol>';
+  }
+  popup('⚙️','位置情報がオフになっています','<p>この順番で設定してください。終わったらこの画面に戻って「確認する」を押します。</p>'+steps,
+    '設定したので確認する',()=>checkPerm(true));
+}
+async function permState(){
+  try{if(navigator.permissions){return (await navigator.permissions.query({name:'geolocation'})).state}}catch(e){}
+  return 'unknown';
+}
+async function checkPerm(fromUser){
+  if(!navigator.geolocation||!isSecureContext)return;
+  const s=await permState();
+  if(s==='granted'){if(fromUser)popup('✅','許可されています','<p>位置情報は使える状態です。</p>','OK',null,'閉じる');return}
+  if(s==='denied'){deniedGuide();return}
+  // prompt または不明: 初回だけ自動で案内、ボタンから呼ばれたときは毎回
+  let asked=false;try{asked=sessionStorage.getItem('geo-asked')==='1'}catch(e){}
+  if(fromUser||!asked){try{sessionStorage.setItem('geo-asked','1')}catch(e){}askPerm()}
+}
+
 function locErr(e){
   if(e.code===1){
     stopWatch();
-    const ios=/iPhone|iPad/.test(navigator.userAgent);
     $('locS').textContent='位置情報が許可されていません';
-    $('locHelp').innerHTML=ios
-      ?'iPhone: 設定 → プライバシーとセキュリティ → 位置情報サービス をオン。<br>さらに 設定 → アプリ → Safari → 位置情報 を「確認」か「許可」に。<br>ホーム画面から開いている場合は、一度Safariで開いて許可してから試してください。'
-      :'Android: 設定 → 位置情報 をオン。<br>Chromeのアドレスバー左の鍵マーク → 権限 → 位置情報 を「許可」に。';
-    $('locHelp').hidden=false;return;
+    deniedGuide();return;
   }
   if(best)return; // すでに大まかな位置はある
   // 高精度で取れないとき（屋内・GPS未起動）は、Wi‑Fi/基地局による位置で取り直す
@@ -126,7 +203,7 @@ function locErr(e){
 $('locB').onclick=()=>{
   if(!navigator.geolocation){$('locS').textContent='この端末では位置情報が使えません';return}
   if(!isSecureContext){$('locS').textContent='https:// のアドレスで開いてください';return}
-  stopWatch();best=null;$('locHelp').hidden=true;
+  stopWatch();best=null;
   $('locS').textContent='取得中…（屋外だと早いです）';
   watchId=navigator.geolocation.watchPosition(gotPos,locErr,{enableHighAccuracy:true,timeout:15000,maximumAge:0});
   stopT=setTimeout(()=>{stopWatch();if(best)$('locS').textContent='取得しました（誤差 約'+Math.round(best.coords.accuracy)+'m）';else locErr({code:3})},30000);
@@ -149,7 +226,7 @@ $('sndB').onclick=async()=>{
 $('copyB').onclick=async()=>{try{await navigator.clipboard.writeText(body);$('copyB').textContent='コピーしました'}catch(e){$('copyB').textContent='コピーできません'}};
 $('backB').onclick=()=>view('main');
 
-show();
+show();if(cfg)checkPerm(false);
 }
 </script>
 </body></html>
